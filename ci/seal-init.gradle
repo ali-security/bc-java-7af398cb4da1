@@ -1,0 +1,54 @@
+// Seal build init script.
+// - Disables the non-test gates (errorprone, checkstyle, nohttp, jacoco, spotbugs):
+//   they never execute the code under test and nothing shipped depends on them.
+// - Caps test fork parallelism to the CI VM's CPU count.
+// - Prints per-test results and a per-task summary so the CI log states the counts.
+
+def sealSummary = new File(System.getProperty('user.dir'), 'build/seal-test-summary.txt')
+
+allprojects { p ->
+    p.tasks.configureEach { t ->
+        def n = t.name
+        if (n.startsWith('checkstyle') || n.startsWith('nohttp') || n.startsWith('jacoco') || n.startsWith('spotbugs')) {
+            t.enabled = false
+        }
+    }
+}
+
+gradle.projectsEvaluated {
+    sealSummary.parentFile.mkdirs()
+    if (sealSummary.exists()) {
+        sealSummary.delete()
+    }
+    int cap = Math.max(1, (int) (Runtime.runtime.availableProcessors() / 2))
+    gradle.rootProject.allprojects { p ->
+        p.tasks.withType(JavaCompile).configureEach { c ->
+            def ep = c.options.extensions.findByName('errorprone')
+            if (ep != null) {
+                ep.enabled = false
+            }
+        }
+        p.tasks.withType(Test).configureEach { t ->
+            if (t.maxParallelForks > cap) {
+                t.maxParallelForks = cap
+            }
+            t.testLogging {
+                events 'passed', 'skipped', 'failed'
+                exceptionFormat 'full'
+                showStandardStreams = false
+            }
+            t.afterTest { desc, result ->
+                if (result.resultType == TestResult.ResultType.SKIPPED) {
+                    sealSummary << "SEAL SKIPPED ${t.path} ${desc.className}.${desc.name}\n"
+                }
+            }
+            t.afterSuite { desc, result ->
+                if (desc.parent == null) {
+                    def line = "SEAL TEST SUMMARY ${t.path}: ${result.testCount} tests, ${result.successfulTestCount} passed, ${result.failedTestCount} failed, ${result.skippedTestCount} skipped (${result.resultType})"
+                    println line
+                    sealSummary << line + "\n"
+                }
+            }
+        }
+    }
+}

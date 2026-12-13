@@ -9,6 +9,7 @@ import java.security.cert.X509CertSelector;
 import java.security.cert.X509Certificate;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Date;
 import java.util.HashSet;
 import java.util.List;
 
@@ -129,6 +130,7 @@ public class GOSTR3410_2012_256CmsSignVerifyDetached
 
                     params.addCertStore(certStoreBuilder.build());
                     params.setRevocationEnabled(false);
+                    params.setDate(new Date(1717200000000L)); // signer certificate expired 2025-02-07
                     certPathBuilder.build(params);
                     result = true;
                 }
